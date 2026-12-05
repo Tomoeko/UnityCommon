@@ -116,8 +116,22 @@ bool typetree_validate_schema(const TypeTreeType* type) {
 
         const bool has_children = node_has_children(type, i);
         const int wire_size = scalar_wire_size(node->type_str);
-        if (wire_size != 0 &&
-            (has_children || node->byte_size != wire_size)) return false;
+        if (wire_size != 0) {
+            if (node->byte_size != wire_size) return false;
+            if (has_children) {
+                const TypeTreeNode* bits = &type->nodes[i + 1];
+                /* Unity serializes BitField either as a scalar or as one
+                 * unsigned m_Bits child. Keep the latter's structure intact. */
+                if (strcmp(node->type_str, "BitField") != 0 ||
+                    bits->level != node->level + 1U ||
+                    !bits->type_str || !bits->name_str ||
+                    strcmp(bits->name_str, "m_Bits") != 0 ||
+                    (strcmp(bits->type_str, "unsigned int") != 0 &&
+                     strcmp(bits->type_str, "UInt32") != 0) ||
+                    bits->byte_size != 4 || node_has_children(type, i + 1) ||
+                    subtree_end(type, i) != i + 2) return false;
+            }
+        }
 
         const bool is_array_marker =
             strcmp(node->type_str, "Array") == 0 ||

@@ -348,6 +348,73 @@ static bool verify_schema_grammar_rejection(void) {
     return true;
 }
 
+static bool verify_wrapped_bit_field(void) {
+    TypeTreeNode nodes[] = {
+        {.level = 0, .byte_size = 4, .type_str = "FlagContainer", .name_str = "Base"},
+        {.level = 1, .byte_size = 4, .type_str = "BitField", .name_str = "flags"},
+        {.level = 2, .byte_size = 4, .type_str = "unsigned int", .name_str = "m_Bits"},
+        {.level = 2, .byte_size = 4, .type_str = "unsigned int", .name_str = "extra"}
+    };
+    TypeTreeType schema = {.node_count = 3, .nodes = nodes};
+    for (unsigned endian = 0; endian < 2U; ++endian) {
+        const uint8_t little[] = {0x13, 0x56, 0x9d, 0xa2};
+        const uint8_t big[] = {0xa2, 0x9d, 0x56, 0x13};
+        ByteStream stream;
+        stream_init(&stream, endian ? big : little, sizeof(little));
+        stream_set_endian(&stream, endian != 0U);
+        int index = 0;
+        TypeTreeValue value = {0};
+        CHECK(typetree_validate_schema(&schema));
+        CHECK(typetree_parse_value(&schema, &index, &stream, &value));
+        const TypeTreeValue* flags = typetree_find_child(&value, "flags");
+        CHECK(flags && flags->type == VAL_TYPE_STRUCT);
+        const TypeTreeValue* bits = typetree_find_child(flags, "m_Bits");
+        CHECK(bits && bits->type == VAL_TYPE_INT && bits->integer_is_unsigned &&
+            bits->uint_val == UINT32_C(0xa29d5613));
+        CHECK(index == 3 && stream.position == 4U);
+        typetree_free_value(&value);
+    }
+    nodes[2].type_str = "UInt32";
+    CHECK(typetree_validate_schema(&schema));
+    nodes[2].type_str = NULL;
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[2].type_str = "int";
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[2].type_str = "unsigned int";
+    nodes[2].name_str = "wrong";
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[2].name_str = NULL;
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[2].name_str = "m_Bits";
+    nodes[2].byte_size = 8;
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[2].byte_size = 4;
+    nodes[1].byte_size = 8;
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[1].byte_size = 4;
+    nodes[1].type_str = "UInt32";
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[1].type_str = "BitField";
+    schema.node_count = 4;
+    CHECK(!typetree_validate_schema(&schema));
+    nodes[3].level = 3;
+    CHECK(!typetree_validate_schema(&schema));
+
+    schema.nodes = nodes + 1;
+    schema.node_count = 1;
+    nodes[1].level = 0;
+    ByteStream stream;
+    const uint8_t payload[] = {0x13, 0x56, 0x9d, 0xa2};
+    stream_init(&stream, payload, sizeof(payload));
+    TypeTreeValue value = {0};
+    int index = 0;
+    CHECK(typetree_parse_value(&schema, &index, &stream, &value));
+    CHECK(value.type == VAL_TYPE_INT && value.integer_is_unsigned &&
+        value.uint_val == UINT32_C(0xa29d5613) && index == 1 && stream.position == 4U);
+    typetree_free_value(&value);
+    return true;
+}
+
 static bool verify_long_schema_names_roundtrip(void) {
     enum { LONG_NAME_SIZE = 257 };
     char long_name[LONG_NAME_SIZE];
@@ -1129,6 +1196,7 @@ static bool verify_exact_script_hash_identity(void) {
 
 int main(void) {
     if (!verify_deep_copy_and_exact_key() || !verify_schema_grammar_rejection() ||
+        !verify_wrapped_bit_field() ||
         !verify_long_schema_names_roundtrip() || !verify_canonical_roundtrip_and_corruption() ||
         !verify_atomic_file_rewrite_and_restrictions() ||
 #ifndef _WIN32
