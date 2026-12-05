@@ -282,6 +282,17 @@ if(BUILD_TESTING)
     unity_common_add_unit_test(
         unity_common_typetree_schema_registry_units
         test_typetree_schema_registry.c UnityCommon::serialized)
+    add_executable(unity_common_typetree_managed_schema_units
+        tests/test_typetree_managed_schema.c
+        tests/test_serialized_file_managed_values_support.c)
+    target_link_libraries(unity_common_typetree_managed_schema_units PRIVATE
+        UnityCommon::serialized unity_common_build_options)
+    set_target_properties(unity_common_typetree_managed_schema_units PROPERTIES
+        C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+    add_test(NAME unity_common_typetree_managed_schema_units
+        COMMAND unity_common_typetree_managed_schema_units
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/common_string_table/exact35.bin"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/managed_reference_registry/with-tree.assets")
     unity_common_add_unit_test(
         unity_common_typetree_value_digest_units
         test_typetree_value_digest.c UnityCommon::serialized)

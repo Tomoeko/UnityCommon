@@ -100,7 +100,52 @@ static bool validate_array_node(const TypeTreeType* type, int array_index) {
     return true;
 }
 
-bool typetree_validate_schema(const TypeTreeType* type) {
+static bool managed_registry_placeholder(const TypeTreeType* type, int index) {
+    static const struct {
+        const char* type;
+        const char* name;
+        uint8_t level;
+        uint8_t flags;
+        int32_t size;
+    } suffix[] = {
+        {"ManagedReferencesRegistry", "references", 1, 4, -1},
+        {"int", "version", 2, 0, 4},
+        {"vector", "RefIds", 2, 0, -1},
+        {"Array", "Array", 3, 1, -1},
+        {"int", "size", 4, 0, 4},
+        {"ReferencedObject", "data", 4, 0, -1},
+        {"SInt64", "rid", 5, 0, 8},
+        {"ReferencedManagedType", "type", 5, 0, -1},
+        {"string", "class", 6, 0, -1},
+        {"Array", "Array", 7, 1, -1},
+        {"int", "size", 8, 0, 4},
+        {"char", "data", 8, 0, 1},
+        {"string", "ns", 6, 0, -1},
+        {"Array", "Array", 7, 1, -1},
+        {"int", "size", 8, 0, 4},
+        {"char", "data", 8, 0, 1},
+        {"string", "asm", 6, 0, -1},
+        {"Array", "Array", 7, 1, -1},
+        {"int", "size", 8, 0, 4},
+        {"char", "data", 8, 0, 1},
+        {"ReferencedObjectData", "data", 5, 0, 0}
+    };
+    const int count = (int)(sizeof(suffix) / sizeof(suffix[0]));
+    if (index != type->node_count - 1 || index < count) return false;
+    const int first = index - count + 1;
+    for (int item = 0; item < count; ++item) {
+        const TypeTreeNode* node = type->nodes + first + item;
+        if (!node->type_str || !node->name_str ||
+            strcmp(node->type_str, suffix[item].type) != 0 ||
+            strcmp(node->name_str, suffix[item].name) != 0 ||
+            node->level != suffix[item].level || node->type_flags != suffix[item].flags ||
+            node->byte_size != suffix[item].size) return false;
+    }
+    return true;
+}
+
+bool typetree_validate_schema_ex(const TypeTreeType* type, uint32_t schema_flags) {
+    if (schema_flags & ~((uint32_t)TYPETREE_SCHEMA_ALLOW_MANAGED_REGISTRY)) return false;
     if (!type || type->node_count <= 0 || !type->nodes) return false;
 
     for (int i = 0; i < type->node_count; ++i) {
@@ -149,11 +194,15 @@ bool typetree_validate_schema(const TypeTreeType* type) {
                 !validate_array_node(type, i + 1)) return false;
         } else if (wire_size == 0 &&
                    strcmp(node->type_str, "Array") != 0) {
-            /* The parser has no wire rule for an opaque leaf. */
-            return false;
+            if (!(schema_flags & TYPETREE_SCHEMA_ALLOW_MANAGED_REGISTRY) ||
+                !managed_registry_placeholder(type, i)) return false;
         }
     }
     return true;
+}
+
+bool typetree_validate_schema(const TypeTreeType* type) {
+    return typetree_validate_schema_ex(type, TYPETREE_SCHEMA_DEFAULT);
 }
 
 static const char* resolve_string_in_table(const uint8_t* table, size_t size,
@@ -412,7 +461,19 @@ bool typetree_read_type(TypeTreeType* type,
     uint32_t version,
     bool has_type_tree,
     bool is_ref_type) {
+    return typetree_read_type_ex(
+        type, stream, version, has_type_tree, is_ref_type, TYPETREE_SCHEMA_DEFAULT);
+}
+
+bool typetree_read_type_ex(TypeTreeType* type,
+    ByteStream* stream,
+    uint32_t version,
+    bool has_type_tree,
+    bool is_ref_type,
+    uint32_t schema_flags) {
+    if (!type || !stream) return false;
     memset(type, 0, sizeof(TypeTreeType));
+    if (schema_flags & ~((uint32_t)TYPETREE_SCHEMA_ALLOW_MANAGED_REGISTRY)) return false;
     type->is_ref_type = is_ref_type;
 
     if (!stream_read_int32(stream, &type->type_id)) {
@@ -492,7 +553,7 @@ bool typetree_read_type(TypeTreeType* type,
         }
     }
 
-    if (has_type_tree && !typetree_validate_schema(type)) {
+    if (has_type_tree && !typetree_validate_schema_ex(type, schema_flags)) {
         goto fail;
     }
     return true;

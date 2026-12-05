@@ -56,6 +56,20 @@ typedef struct {
 // Reads a single TypeTreeType structure from a serialized file stream.
 bool typetree_read_type(TypeTreeType* type, ByteStream* stream, uint32_t version, bool has_type_tree, bool is_ref_type);
 
+typedef enum {
+    TYPETREE_SCHEMA_DEFAULT = 0,
+    TYPETREE_SCHEMA_ALLOW_MANAGED_REGISTRY = 1u << 0
+} TypeTreeSchemaFlags;
+
+/* Reads into fresh storage, as above. The optional flag admits the physical
+ * final direct-child registry suffix, including its dynamic data placeholder.
+ * It does not decode registry values or select a reference schema. The ordinary
+ * value parser continues to reject that placeholder; a contextual consumer
+ * must resolve each complete class/namespace/assembly identity separately.
+ * Unknown flags fail. All schema strings remain owned until free_type. */
+bool typetree_read_type_ex(TypeTreeType* type, ByteStream* stream, uint32_t version,
+    bool has_type_tree, bool is_ref_type, uint32_t schema_flags);
+
 // Releases all allocated resources in the TypeTreeType structure.
 void typetree_free_type(TypeTreeType* type);
 
@@ -73,6 +87,7 @@ bool typetree_bind_node_strings(TypeTreeType* type);
 
 /* Validates the preorder grammar before object bytes are interpreted. */
 bool typetree_validate_schema(const TypeTreeType* type);
+bool typetree_validate_schema_ex(const TypeTreeType* type, uint32_t schema_flags);
 
 typedef enum {
     VAL_TYPE_INT,
